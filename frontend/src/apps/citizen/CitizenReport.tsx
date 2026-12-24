@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   AlertTriangle,
   ArrowLeft,
@@ -9,12 +9,16 @@ import {
   Copy,
   Crosshair,
   Image as ImageIcon,
+  Keyboard,
   Loader2,
   MapPin,
+  Mic,
+  PencilLine,
   PhoneCall,
   Radio,
   RotateCcw,
   Send,
+  Square,
   Trash2,
 } from "lucide-react";
 import { Link, useSearchParams } from "react-router-dom";
@@ -29,6 +33,68 @@ import { useCitizenContext } from "./CitizenContext";
 const VALID_CATEGORIES: EmergencyCategory[] = ["medical", "fire", "road_accident"];
 const ALLOWED_PHOTO_TYPES = ["image/jpeg", "image/png", "image/webp"];
 const MAX_PHOTO_BYTES = 3 * 1024 * 1024; // 3 MB
+
+type SpeechLanguageCode = "en-IN" | "te-IN" | "hi-IN";
+
+const SPEECH_LANGUAGES: { code: SpeechLanguageCode; label: string; nativeLabel: string }[] = [
+  { code: "en-IN", label: "English", nativeLabel: "English" },
+  { code: "te-IN", label: "Telugu", nativeLabel: "తెలుగు" },
+  { code: "hi-IN", label: "Hindi", nativeLabel: "हिन्दी" },
+];
+
+interface BrowserSpeechResultAlternative {
+  transcript: string;
+}
+
+interface BrowserSpeechResult {
+  isFinal: boolean;
+  length: number;
+  [index: number]: BrowserSpeechResultAlternative;
+}
+
+interface BrowserSpeechRecognitionEvent {
+  resultIndex: number;
+  results: {
+    length: number;
+    [index: number]: BrowserSpeechResult;
+  };
+}
+
+interface BrowserSpeechRecognitionErrorEvent {
+  error: string;
+}
+
+interface BrowserSpeechRecognition {
+  lang: string;
+  continuous: boolean;
+  interimResults: boolean;
+  onstart: (() => void) | null;
+  onresult: ((event: BrowserSpeechRecognitionEvent) => void) | null;
+  onerror: ((event: BrowserSpeechRecognitionErrorEvent) => void) | null;
+  onend: (() => void) | null;
+  start: () => void;
+  stop: () => void;
+  abort: () => void;
+}
+
+type SpeechRecognitionConstructor = new () => BrowserSpeechRecognition;
+
+function getSpeechRecognitionConstructor(): SpeechRecognitionConstructor | null {
+  if (typeof window === "undefined") return null;
+  const win = window as unknown as {
+    SpeechRecognition?: SpeechRecognitionConstructor;
+    webkitSpeechRecognition?: SpeechRecognitionConstructor;
+  };
+  return win.SpeechRecognition ?? win.webkitSpeechRecognition ?? null;
+}
+
+function joinTranscriptParts(base: string, addition: string): string {
+  const cleanBase = base.trimEnd();
+  const cleanAdd = addition.trim();
+  if (!cleanBase) return cleanAdd.slice(0, 2000);
+  if (!cleanAdd) return cleanBase.slice(0, 2000);
+  return `${cleanBase} ${cleanAdd}`.slice(0, 2000);
+}
 
 function parseInitialCategory(raw: string | null): EmergencyCategory {
   if (raw && VALID_CATEGORIES.includes(raw as EmergencyCategory)) {
@@ -46,6 +112,20 @@ export function CitizenReport() {
     parseInitialCategory(searchParams.get("type")),
   );
   const [description, setDescription] = useState("");
+  const [inputMode, setInputMode] = useState<"type" | "speak">("type");
+  const [speechLang, setSpeechLang] = useState<SpeechLanguageCode>("en-IN");
+  const [isListening, setIsListening] = useState(false);
+  const [hasRecordedTake, setHasRecordedTake] = useState(false);
+  const [interimTranscript, setInterimTranscript] = useState("");
+  const [speechError, setSpeechError] = useState<string | null>(null);
+  const [speechNotice, setSpeechNotice] = useState<string | null>(null);
+  const recognitionRef = useRef<BrowserSpeechRecognition | null>(null);
+  const descriptionInputRef = useRef<HTMLTextAreaElement | null>(null);
+  const baseTextRef = useRef("");
+  const finalTranscriptRef = useRef("");
+  const manualEditSinceTakeRef = useRef(false);
+  const isMountedRef = useRef(true);
+  const speechSupported = Boolean(getSpeechRecognitionConstructor());
   const [locationText, setLocationText] = useState("");
   const [contact, setContact] = useState("");
   const [photoFile, setPhotoFile] = useState<File | null>(null);
@@ -117,7 +197,214 @@ export function CitizenReport() {
     setCameraOpen(false);
   };
 
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+      if (recognitionRef.current) {
+        recognitionRef.current.onstart = null;
+        recognitionRef.current.onresult = null;
+        recognitionRef.current.onerror = null;
+        recognitionRef.current.onend = null;
+        try {
+          recognitionRef.current.abort();
+        } catch {
+          // Ignore teardown errors if recognition already stopped.
+        }
+        recognitionRef.current = null;
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    if (step !== 2 && recognitionRef.current) {
+      recognitionRef.current.onend = null;
+      try {
+        recognitionRef.current.stop();
+      } catch {
+        // Ignore stop errors if already ended.
+      }
+      recognitionRef.current = null;
+      setIsListening(false);
+      setInterimTranscript("");
+    }
+  }, [step]);
+
+  const stopSpeechRecognition = () => {
+    const active = recognitionRef.current;
+    if (!active) {
+      setIsListening(false);
+      setInterimTranscript("");
+      return;
+    }
+    try {
+      active.stop();
+    } catch {
+      recognitionRef.current = null;
+      setIsListening(false);
+      setInterimTranscript("");
+    }
+  };
+
+  const startSpeechRecognition = (seedText: string, langOverride?: SpeechLanguageCode) => {
+    const RecognitionCtor = getSpeechRecognitionConstructor();
+    if (!RecognitionCtor) {
+      setSpeechError(
+        "Voice-to-text is not supported in this browser. Please use Chrome, Edge, or Safari, or switch to Type.",
+      );
+      return;
+    }
+
+    if (recognitionRef.current) {
+      recognitionRef.current.onstart = null;
+      recognitionRef.current.onresult = null;
+      recognitionRef.current.onerror = null;
+      recognitionRef.current.onend = null;
+      try {
+        recognitionRef.current.abort();
+      } catch {
+        // Ignore abort errors on previous instance.
+      }
+      recognitionRef.current = null;
+    }
+
+    setSpeechError(null);
+    setSpeechNotice(null);
+    setValidationError(null);
+    baseTextRef.current = seedText;
+    finalTranscriptRef.current = "";
+    manualEditSinceTakeRef.current = false;
+    setInterimTranscript("");
+
+    const activeLang = langOverride ?? speechLang;
+    const recognition = new RecognitionCtor();
+    recognition.lang = activeLang;
+    recognition.continuous = true;
+    recognition.interimResults = true;
+    recognitionRef.current = recognition;
+
+    recognition.onstart = () => {
+      if (!isMountedRef.current) return;
+      setIsListening(true);
+      setSpeechError(null);
+      setSpeechNotice(null);
+    };
+
+    recognition.onresult = (event: BrowserSpeechRecognitionEvent) => {
+      if (!isMountedRef.current) return;
+      let finalized = "";
+      let interim = "";
+
+      for (let i = 0; i < event.results.length; i += 1) {
+        const result = event.results[i];
+        const piece = result[0]?.transcript ?? "";
+        if (result.isFinal) {
+          finalized = joinTranscriptParts(finalized, piece);
+        } else {
+          interim = joinTranscriptParts(interim, piece);
+        }
+      }
+
+      finalTranscriptRef.current = finalized;
+      setInterimTranscript(interim);
+      const combined = joinTranscriptParts(
+        baseTextRef.current,
+        joinTranscriptParts(finalized, interim),
+      );
+      setDescription(combined);
+      setHasRecordedTake(true);
+      setValidationError(null);
+    };
+
+    recognition.onerror = (event: BrowserSpeechRecognitionErrorEvent) => {
+      if (!isMountedRef.current) return;
+      if (event.error === "aborted") {
+        return;
+      }
+      if (event.error === "not-allowed" || event.error === "service-not-allowed") {
+        setSpeechError(
+          "Microphone permission was denied. Allow microphone access in your browser settings or switch to Type.",
+        );
+      } else if (event.error === "audio-capture") {
+        setSpeechError(
+          "No microphone was detected. Connect a microphone or switch to Type.",
+        );
+      } else if (event.error === "no-speech") {
+        setSpeechNotice("No speech detected yet. Try speaking clearly closer to the mic.");
+      } else if (event.error === "network") {
+        setSpeechError(
+          "Speech recognition network error. Check your connection or switch to Type.",
+        );
+      } else {
+        setSpeechError(
+          `Voice recognition could not continue (${event.error}). Your text is preserved — you can retry or type.`,
+        );
+      }
+    };
+
+    recognition.onend = () => {
+      if (!isMountedRef.current) return;
+      if (recognitionRef.current === recognition) {
+        recognitionRef.current = null;
+      }
+      setIsListening(false);
+      setInterimTranscript("");
+    };
+
+    try {
+      recognition.start();
+    } catch {
+      recognitionRef.current = null;
+      setIsListening(false);
+      setSpeechError(
+        "Could not start the microphone. Check permissions and try again, or switch to Type.",
+      );
+    }
+  };
+
+  const handleSelectInputMode = (nextMode: "type" | "speak") => {
+    if (nextMode === "type") {
+      if (isListening) stopSpeechRecognition();
+      setInputMode("type");
+      setSpeechNotice(null);
+      window.setTimeout(() => {
+        descriptionInputRef.current?.focus();
+      }, 0);
+      return;
+    }
+    setInputMode("speak");
+    setSpeechError(null);
+    setSpeechNotice(null);
+  };
+
+  const handleSelectSpeechLanguage = (nextLang: SpeechLanguageCode) => {
+    setSpeechLang(nextLang);
+    setSpeechError(null);
+    if (isListening) {
+      startSpeechRecognition(description, nextLang);
+    }
+  };
+
+  const handleRecordAgain = () => {
+    const seed = manualEditSinceTakeRef.current ? description : baseTextRef.current;
+    setDescription(seed);
+    startSpeechRecognition(seed);
+  };
+
+  const handleEditDescription = () => {
+    if (isListening) stopSpeechRecognition();
+    setInputMode("type");
+    window.setTimeout(() => {
+      const el = descriptionInputRef.current;
+      if (el) {
+        el.focus();
+        el.setSelectionRange(el.value.length, el.value.length);
+      }
+    }, 0);
+  };
+
   const handleProceedToReview = () => {
+    if (isListening) stopSpeechRecognition();
     const trimmed = description.trim();
     if (trimmed.length < 5) {
       setValidationError("Please enter at least 5 characters describing the emergency.");
@@ -162,11 +449,20 @@ export function CitizenReport() {
   };
 
   const handleResetForm = () => {
+    if (isListening) stopSpeechRecognition();
     setCreatedIncident(null);
     setPhotoUploadStatus("none");
     setApiError(null);
     setValidationError(null);
     setDescription("");
+    setInputMode("type");
+    setHasRecordedTake(false);
+    setInterimTranscript("");
+    setSpeechError(null);
+    setSpeechNotice(null);
+    baseTextRef.current = "";
+    finalTranscriptRef.current = "";
+    manualEditSinceTakeRef.current = false;
     setLocationText("");
     setContact("");
     setPhotoFile(null);
@@ -460,20 +756,174 @@ export function CitizenReport() {
             <span>{selectedMeta.label}</span>
           </div>
 
-          <div className="space-y-1.5">
-            <label htmlFor="report-description" className="block text-xs font-medium text-ash-200">
-              What happened? <span className="text-coral-400">*</span>
-            </label>
+          <div className="space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <label htmlFor="report-description" className="block text-xs font-medium text-ash-200">
+                What happened? <span className="text-coral-400">*</span>
+              </label>
+
+              <div
+                role="tablist"
+                aria-label="Description input mode"
+                className="inline-flex rounded-xl border border-charcoal-700 bg-charcoal-950 p-0.5"
+              >
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={inputMode === "type"}
+                  onClick={() => handleSelectInputMode("type")}
+                  className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-[11px] font-medium transition ${
+                    inputMode === "type"
+                      ? "bg-charcoal-800 text-ash-100 shadow-sm"
+                      : "text-ash-400 hover:text-ash-200"
+                  }`}
+                >
+                  <Keyboard className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Type</span>
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={inputMode === "speak"}
+                  onClick={() => handleSelectInputMode("speak")}
+                  className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-[11px] font-medium transition ${
+                    inputMode === "speak"
+                      ? "bg-coral-500/20 text-coral-200"
+                      : "text-ash-400 hover:text-ash-200"
+                  }`}
+                >
+                  <Mic className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Speak</span>
+                </button>
+              </div>
+            </div>
+
+            {inputMode === "speak" && (
+              <div className="space-y-2.5 rounded-2xl border border-charcoal-750 bg-charcoal-900 p-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-1.5" aria-label="Speech language">
+                    {SPEECH_LANGUAGES.map((lang) => {
+                      const active = speechLang === lang.code;
+                      return (
+                        <button
+                          key={lang.code}
+                          type="button"
+                          onClick={() => handleSelectSpeechLanguage(lang.code)}
+                          className={`rounded-lg border px-2.5 py-1 text-[11px] font-medium transition ${
+                            active
+                              ? "border-violet-500/50 bg-violet-500/20 text-violet-200"
+                              : "border-charcoal-700 bg-charcoal-950 text-ash-400 hover:text-ash-200"
+                          }`}
+                        >
+                          {lang.label === lang.nativeLabel
+                            ? lang.label
+                            : `${lang.label} · ${lang.nativeLabel}`}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {isListening && (
+                    <span className="inline-flex items-center gap-1.5 rounded-full border border-coral-500/40 bg-coral-500/15 px-2.5 py-0.5 text-[10px] font-semibold text-coral-200">
+                      <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-coral-400" />
+                      Listening…
+                    </span>
+                  )}
+                </div>
+
+                {!speechSupported ? (
+                  <p
+                    role="alert"
+                    className="rounded-xl border border-ember-500/35 bg-ember-500/10 px-3 py-2 text-[11px] leading-relaxed text-ember-200"
+                  >
+                    Voice-to-text is not supported in this browser. Use Chrome, Edge, or Safari,
+                    or switch to Type below.
+                  </p>
+                ) : (
+                  <div className="flex flex-wrap gap-2">
+                    {!isListening ? (
+                      <button
+                        type="button"
+                        onClick={() => startSpeechRecognition(description)}
+                        className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-coral-500/45 bg-coral-500/15 px-3 py-2 text-xs font-semibold text-coral-100 transition hover:bg-coral-500/25"
+                      >
+                        <Mic className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>{description.trim() ? "Start / Add Voice" : "Start Speaking"}</span>
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={stopSpeechRecognition}
+                        className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-coral-500/60 bg-coral-500/25 px-3 py-2 text-xs font-semibold text-ash-100 transition hover:bg-coral-500/35"
+                      >
+                        <Square className="h-3.5 w-3.5 fill-current" aria-hidden="true" />
+                        <span>Stop</span>
+                      </button>
+                    )}
+
+                    {hasRecordedTake && !isListening && (
+                      <button
+                        type="button"
+                        onClick={handleRecordAgain}
+                        className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-charcoal-700 bg-charcoal-850 px-3 py-2 text-xs font-medium text-ash-200 transition hover:bg-charcoal-800"
+                      >
+                        <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>Record Again</span>
+                      </button>
+                    )}
+
+                    <button
+                      type="button"
+                      onClick={handleEditDescription}
+                      className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-charcoal-700 bg-charcoal-850 px-3 py-2 text-xs font-medium text-ash-200 transition hover:bg-charcoal-800"
+                    >
+                      <PencilLine className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>Edit</span>
+                    </button>
+                  </div>
+                )}
+
+                {isListening && interimTranscript && (
+                  <p className="text-[11px] text-violet-200">
+                    Transcribing live: <span className="italic">{interimTranscript}</span>
+                  </p>
+                )}
+
+                {speechNotice && !speechError && (
+                  <p className="text-[11px] text-ember-300">{speechNotice}</p>
+                )}
+
+                {speechError && (
+                  <p role="alert" className="text-[11px] text-coral-300">
+                    {speechError}
+                  </p>
+                )}
+
+                <p className="text-[10px] text-ash-500">
+                  Browser microphone permission required. Speech transcribes directly into the
+                  box below and never auto-submits your report.
+                </p>
+              </div>
+            )}
+
             <textarea
+              ref={descriptionInputRef}
               id="report-description"
               rows={4}
               value={description}
               onChange={(e) => {
                 setDescription(e.target.value);
+                if (hasRecordedTake) manualEditSinceTakeRef.current = true;
                 if (validationError) setValidationError(null);
               }}
-              placeholder="Describe injuries, visible hazards, number of people affected, or immediate risks..."
-              className="w-full rounded-2xl border border-charcoal-700 bg-charcoal-900 px-3.5 py-3 text-sm text-ash-100 placeholder:text-ash-500 focus:border-violet-500"
+              placeholder={
+                inputMode === "speak"
+                  ? "Your spoken words appear here live. You can edit anytime..."
+                  : "Describe injuries, visible hazards, number of people affected, or immediate risks..."
+              }
+              className={`w-full rounded-2xl border bg-charcoal-900 px-3.5 py-3 text-sm text-ash-100 placeholder:text-ash-500 focus:border-violet-500 ${
+                isListening ? "border-coral-500/60" : "border-charcoal-700"
+              }`}
             />
             <p className="text-[11px] text-ash-500">
               Minimum 5 characters ({description.trim().length}/2000).
