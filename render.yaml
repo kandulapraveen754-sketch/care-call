@@ -1,0 +1,40 @@
+services:
+  - type: web
+    name: carecall-api
+    runtime: python
+    plan: free
+    rootDir: backend
+    buildCommand: pip install --upgrade pip && pip install -r requirements.txt
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /api/v1/health
+    autoDeploy: true
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.12.10"
+      - key: APP_NAME
+        value: "CareCall API"
+      - key: APP_VERSION
+        value: "0.1.0"
+      - key: ENVIRONMENT
+        value: "production"
+      - key: DEBUG
+        value: "false"
+      - key: API_V1_PREFIX
+        value: "/api/v1"
+      - key: CORS_ORIGINS
+        value: "https://carecall-emergency.netlify.app,http://localhost:5173,http://127.0.0.1:5173"
+      - key: SUPABASE_STORAGE_BUCKET
+        value: "incident-photos"
+      - key: ROUTING_BASE_URL
+        value: "https://router.project-osrm.org"
+      - key: REQUIRE_AUTH
+        value: "false"
+      # Set these secret/environment values securely in the Render Dashboard (never commit them):
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_PUBLISHABLE_KEY
+        sync: false
+      - key: SUPABASE_SECRET_KEY
+        sync: false
+      - key: DATABASE_URL
+        sync: false
