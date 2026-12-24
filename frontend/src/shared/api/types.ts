@@ -40,7 +40,7 @@ export interface CapabilityItem {
   key: string;
   label: string;
   configured: boolean;
-  status: "ready" | "not_configured";
+  status: "ready" | "pending_verification" | "degraded" | "not_configured";
   description: string;
 }
 

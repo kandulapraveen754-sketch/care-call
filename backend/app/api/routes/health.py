@@ -6,6 +6,7 @@ from app.core.config import Settings, get_settings
 from app.core.storage import check_storage_bucket
 from app.core.supabase import check_supabase_connection
 from app.db.session import check_database_health
+from app.services.ai_triage import get_triage_readiness
 from app.schemas.health import (
     CapabilitiesResponse,
     CapabilityItem,
@@ -35,6 +36,7 @@ def get_health(settings: Settings = Depends(get_settings)) -> HealthResponse:
 )
 def get_capabilities(settings: Settings = Depends(get_settings)) -> CapabilitiesResponse:
     """Report which CareCall integrations are configured without faking availability."""
+    ai_configured, ai_status, ai_description = get_triage_readiness(settings)
     capabilities = [
         CapabilityItem(
             key="api",
@@ -79,13 +81,9 @@ def get_capabilities(settings: Settings = Depends(get_settings)) -> Capabilities
         CapabilityItem(
             key="ai_triage",
             label="External LLM Triage",
-            configured=settings.is_ai_configured,
-            status="ready" if settings.is_ai_configured else "not_configured",
-            description=(
-                "AI provider key is present; triage adapter pending provider wiring."
-                if settings.is_ai_configured
-                else "No AI_PROVIDER_API_KEY configured. External LLM triage is disabled."
-            ),
+            configured=ai_configured,
+            status=ai_status,
+            description=ai_description,
         ),
         CapabilityItem(
             key="dispatch_gateway",

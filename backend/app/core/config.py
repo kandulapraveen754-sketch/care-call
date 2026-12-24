@@ -34,10 +34,15 @@ class Settings(BaseSettings):
     supabase_secret_key: str = ""
     supabase_storage_bucket: str = "incident-photos"
 
-    # External service slots (not configured by default)
+    # External service slots (server-side only; never expose keys in frontend/.env or API responses)
     # DATABASE_URL should point to the Supabase Postgres pooler URI (server-side only).
     database_url: str = ""
+    # Gemini API via its OpenAI-compatible REST endpoint
     ai_provider_api_key: str = ""
+    ai_provider_base_url: str = "https://generativelanguage.googleapis.com/v1beta/openai"
+    ai_provider_model: str = "gemini-2.5-flash"
+    ai_timeout_seconds: float = 15.0
+    ai_max_output_tokens: int = 600
     dispatch_gateway_url: str = ""
     dispatch_gateway_api_key: str = ""
     # Optional public road routing endpoint (OSRM-compatible; no API key required by default).
@@ -55,6 +60,21 @@ class Settings(BaseSettings):
     @classmethod
     def normalize_supabase_url(cls, value: str) -> str:
         return value.strip().rstrip("/")
+
+    @field_validator("ai_provider_base_url")
+    @classmethod
+    def normalize_ai_base_url(cls, value: str) -> str:
+        return value.strip().rstrip("/")
+
+    @field_validator("ai_timeout_seconds")
+    @classmethod
+    def clamp_ai_timeout(cls, value: float) -> float:
+        return max(5.0, min(30.0, float(value)))
+
+    @field_validator("ai_max_output_tokens")
+    @classmethod
+    def clamp_ai_max_tokens(cls, value: int) -> int:
+        return max(200, min(1200, int(value)))
 
     @property
     def cors_origin_list(self) -> list[str]:
@@ -76,8 +96,28 @@ class Settings(BaseSettings):
         return bool(self.database_url.strip())
 
     @property
+    def is_ai_base_url_safe(self) -> bool:
+        url = self.ai_provider_base_url
+        if not url:
+            return False
+        parsed = urlparse(url)
+        if parsed.scheme == "https" and parsed.hostname:
+            return True
+        if (
+            self.environment.lower() != "production"
+            and parsed.scheme == "http"
+            and parsed.hostname in {"127.0.0.1", "localhost"}
+        ):
+            return True
+        return False
+
+    @property
     def is_ai_configured(self) -> bool:
-        return bool(self.ai_provider_api_key.strip())
+        return bool(
+            self.ai_provider_api_key.strip()
+            and self.is_ai_base_url_safe
+            and self.ai_provider_model.strip()
+        )
 
     @property
     def is_dispatch_configured(self) -> bool:

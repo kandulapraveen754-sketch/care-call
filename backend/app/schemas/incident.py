@@ -1,7 +1,8 @@
 from datetime import datetime
 from enum import Enum
+from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
 class EmergencyCategory(str, Enum):
@@ -87,8 +88,60 @@ class IncidentListResponse(BaseModel):
     message: str
 
 
+class TriageUrgency(str, Enum):
+    """Informational urgency levels (never a medical diagnosis or dispatch order)."""
+
+    CRITICAL = "critical"
+    HIGH = "high"
+    MODERATE = "moderate"
+    LOW = "low"
+    UNKNOWN = "unknown"
+
+
+class TriageConfidence(str, Enum):
+    """Self-reported confidence level for human-reviewed triage support."""
+
+    LOW = "low"
+    MEDIUM = "medium"
+    HIGH = "high"
+
+
 class TriageRequest(BaseModel):
-    """Validated input schema for future AI-assisted triage."""
+    """Validated input schema for AI-assisted informational triage."""
 
     category: EmergencyCategory
     description: str = Field(..., min_length=5, max_length=2000)
+
+    @field_validator("description")
+    @classmethod
+    def validate_description(cls, value: str) -> str:
+        if any((ord(ch) < 32 and ch not in "\n\r\t") or ord(ch) == 127 for ch in value):
+            raise ValueError("Description contains invalid control characters.")
+        cleaned = value.strip()
+        if len(cleaned) < 5:
+            raise ValueError("Description must contain at least 5 non-whitespace characters.")
+        return cleaned
+
+
+class TriageAssessmentResponse(BaseModel):
+    """Structured, human-review-required triage assessment returned by CareCall."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    category: EmergencyCategory
+    suggested_urgency: TriageUrgency
+    summary: str = Field(..., min_length=1, max_length=600)
+    observed_facts: list[str] = Field(default_factory=list, max_length=10)
+    missing_information: list[str] = Field(default_factory=list, max_length=10)
+    recommended_immediate_checks: list[str] = Field(default_factory=list, max_length=8)
+    uncertainty_notes: list[str] = Field(default_factory=list, max_length=8)
+    confidence: TriageConfidence
+    provider: str
+    model: str
+    assessed_at: datetime
+    latency_ms: int = Field(..., ge=0)
+    # Server-enforced immutable safety flags (never trusted from model output)
+    human_review_required: Literal[True] = True
+    is_medical_diagnosis: Literal[False] = False
+    dispatch_confirmed: Literal[False] = False
+    disclaimer: str

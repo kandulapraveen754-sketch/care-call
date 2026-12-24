@@ -20,7 +20,7 @@ class CapabilityItem(BaseModel):
     key: str
     label: str
     configured: bool
-    status: Literal["ready", "not_configured"]
+    status: Literal["ready", "pending_verification", "degraded", "not_configured"]
     description: str
 
 

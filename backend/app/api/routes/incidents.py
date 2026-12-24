@@ -25,6 +25,7 @@ from app.schemas.incident import (
     IncidentListResponse,
     IncidentPhotoResponse,
     IncidentRecord,
+    TriageAssessmentResponse,
     TriageRequest,
 )
 from app.schemas.operations import (
@@ -32,7 +33,13 @@ from app.schemas.operations import (
     WitnessReportRecord,
     WitnessReportSubmitResponse,
 )
-from app.services.ai_triage import ServiceNotConfiguredError, ensure_ai_triage_configured
+from app.services.ai_triage import (
+    ServiceNotConfiguredError,
+    TriageTimeoutError,
+    TriageUpstreamError,
+    TriageValidationError,
+    run_ai_triage,
+)
 
 logger = logging.getLogger(__name__)
 router = APIRouter(tags=["Incidents"])
@@ -349,24 +356,36 @@ async def add_witness_report(
 
 @router.post(
     "/triage/analyze",
-    status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-    summary="Analyze emergency description with AI triage (disabled until provider is configured)",
+    response_model=TriageAssessmentResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Analyze emergency description with Gemini OpenAI-compatible AI triage",
 )
-def analyze_triage(
+async def analyze_triage(
     payload: TriageRequest,
     settings: Settings = Depends(get_settings),
-) -> None:
-    """Reject triage requests honestly when no AI provider is configured."""
-    _ = payload
+    actor: AuthenticatedActor | None = Depends(get_optional_actor),
+) -> TriageAssessmentResponse:
+    """Return a structured, human-review-required triage assessment or honest HTTP error."""
+    _ = actor
     try:
-        ensure_ai_triage_configured(settings)
+        return await run_ai_triage(payload, settings)
     except ServiceNotConfiguredError as exc:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail=str(exc),
         ) from exc
-
-    raise HTTPException(
-        status_code=status.HTTP_501_NOT_IMPLEMENTED,
-        detail="AI provider credentials are set, but the provider adapter is not yet wired.",
-    )
+    except TriageTimeoutError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_504_GATEWAY_TIMEOUT,
+            detail=str(exc),
+        ) from exc
+    except TriageUpstreamError as exc:
+        raise HTTPException(
+            status_code=exc.status_code,
+            detail=str(exc),
+        ) from exc
+    except TriageValidationError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=str(exc),
+        ) from exc
