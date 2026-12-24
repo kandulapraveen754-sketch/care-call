@@ -176,3 +176,53 @@ npm run build
 - **No official emergency dispatch integration** — Rescue Relay is strictly voluntary community assistance.
 - **Public OSRM demo server** (`router.project-osrm.org`) is suitable for development only (rate-limited, no SLA, **no live traffic data**). Set `ROUTING_BASE_URL` to a self-hosted or commercial provider for production.
 - **Supabase Realtime** uses strict RLS; unauthenticated local dev (`REQUIRE_AUTH=false`) falls back cleanly to a 15-second backend-confirmed auto-refresh.
+## 1. Problem Statement
+
+During emergencies such as medical emergencies, fires, and road accidents, people often face difficulties reporting incidents and communicating accurate information quickly. Emergency information may be incomplete, witnesses may have different accounts, and coordination teams may struggle to organize incoming reports.
+
+These communication and coordination challenges can delay emergency response and make it difficult to understand the situation.
+
+## 2. Proposed Solution
+
+CareCall is an AI-assisted emergency reporting and coordination platform designed to improve how emergency information is collected, organized, and reviewed.
+
+It provides:
+- A citizen interface to submit emergency reports.
+- Support for medical emergencies, fires, and road accidents.
+- Witness reporting to collect additional incident information.
+- A coordination dashboard to review reported incidents.
+- AI-assisted analysis of available incident information and conflicting reports, where implemented.
+
+CareCall aims to make emergency information more structured and accessible to coordination teams.
+
+## 3. Implementation
+
+CareCall uses a separate frontend and backend architecture.
+
+**Frontend:**
+- React 18
+- TypeScript
+- Vite
+- Tailwind CSS
+
+**Backend:**
+- Python
+- FastAPI
+- REST API endpoints
+
+**Database:**
+- Supabase
+- PostgreSQL
+
+**Core Implementation:**
+1. Citizens submit emergency reports through the frontend.
+2. The frontend communicates with the FastAPI backend.
+3. Incident information is stored in the database.
+4. Witness reports provide additional information.
+5. The coordination dashboard displays incident information.
+6. AI-assisted analysis helps review incident details and identify conflicting information where implemented.
+
+## 4. Project Links
+
+- **Live Deployment:** https://carecall-emergency.netlify.app
+- **GitHub Repository:** https://github.com/kandulapraveen754-sketch/care-call
