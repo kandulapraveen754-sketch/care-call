@@ -42,6 +42,7 @@ export interface CapabilityItem {
   configured: boolean;
   status: "ready" | "pending_verification" | "degraded" | "not_configured";
   description: string;
+  mode?: string | null;
 }
 
 export interface CapabilitiesResponse {
@@ -290,4 +291,74 @@ export interface IncidentDetailResponse {
 export interface ApiResult<T> {
   data: T;
   latencyMs: number;
+}
+
+export type DispatchServiceType = "medical" | "fire" | "police";
+export type DispatchMode = "disabled" | "sandbox" | "production";
+export type DispatchStatus =
+  | "pending"
+  | "submitted"
+  | "acknowledged"
+  | "accepted"
+  | "en_route"
+  | "arrived"
+  | "completed"
+  | "rejected"
+  | "failed"
+  | "cancelled";
+
+export interface DispatchEventRecord {
+  id: string;
+  dispatch_request_id: string;
+  incident_id: string;
+  source: "coordinator_api" | "provider_ack" | "provider_webhook" | "system_error";
+  event_type: string;
+  previous_status: string | null;
+  new_status: string | null;
+  external_event_id: string | null;
+  provider_verified: boolean;
+  detail: string | null;
+  actor_id: string | null;
+  created_at: string;
+}
+
+export interface DispatchRequestRecord {
+  id: string;
+  incident_id: string;
+  service_type: DispatchServiceType;
+  mode: "sandbox" | "production";
+  provider_name: string;
+  idempotency_key: string;
+  external_reference_id: string | null;
+  status: DispatchStatus;
+  provider_confirmed: boolean;
+  sandbox_only: boolean;
+  summary: string | null;
+  latitude: number | null;
+  longitude: number | null;
+  requested_by: string | null;
+  last_error: string | null;
+  last_provider_at: string | null;
+  created_at: string;
+  updated_at: string;
+  disclaimer: string;
+  events: DispatchEventRecord[];
+}
+
+export interface DispatchListResponse {
+  configured: boolean;
+  mode: DispatchMode;
+  source: string;
+  items: DispatchRequestRecord[];
+  message: string;
+}
+
+export interface DispatchGatewayStatusResponse {
+  configured: boolean;
+  mode: DispatchMode;
+  provider: string | null;
+  status: "ready" | "pending_verification" | "degraded" | "not_configured";
+  live_production_dispatch_enabled: boolean;
+  require_auth: boolean;
+  description: string;
 }

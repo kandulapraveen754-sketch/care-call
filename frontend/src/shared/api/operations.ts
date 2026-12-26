@@ -3,6 +3,10 @@ import type {
   ApiResult,
   AssessmentHistoryItem,
   ConflictAssessment,
+  DispatchGatewayStatusResponse,
+  DispatchListResponse,
+  DispatchRequestRecord,
+  DispatchServiceType,
   EmergencyCategory,
   HelperAvailabilityStatus,
   HelperListResponse,
@@ -244,5 +248,46 @@ export function analyzeWitnessConflicts(
   return apiRequest<ConflictAssessment>(
     `/incidents/${encodeURIComponent(incidentId)}/conflicts/analyze`,
     { method: "POST" },
+  );
+}
+
+export function fetchDispatchStatus(): Promise<ApiResult<DispatchGatewayStatusResponse>> {
+  return apiRequest<DispatchGatewayStatusResponse>("/dispatch/status");
+}
+
+export function fetchIncidentDispatches(
+  incidentId: string,
+): Promise<ApiResult<DispatchListResponse>> {
+  return apiRequest<DispatchListResponse>(
+    `/incidents/${encodeURIComponent(incidentId)}/dispatch`,
+  );
+}
+
+export function createDispatchRequest(payload: {
+  incident_id: string;
+  service_type: DispatchServiceType;
+  summary?: string;
+  coordinator_confirmed: true;
+  idempotency_key?: string;
+}): Promise<ApiResult<DispatchRequestRecord>> {
+  return apiRequest<DispatchRequestRecord>("/dispatch/requests", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function reconcileStaleDispatch(
+  dispatchId: string,
+  reason: string,
+): Promise<ApiResult<DispatchRequestRecord>> {
+  return apiRequest<DispatchRequestRecord>(
+    `/dispatch/requests/${encodeURIComponent(dispatchId)}/reconcile`,
+    {
+      method: "POST",
+      body: JSON.stringify({
+        reason,
+        confirm_stale_failure: true,
+      }),
+    },
   );
 }

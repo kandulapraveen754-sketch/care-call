@@ -21,8 +21,10 @@ export function CitizenHome() {
   const [sosModalOpen, setSosModalOpen] = useState(false);
 
   const previewTips = SAFETY_TIPS.slice(0, 2);
+  const dispatchCap = backend.capabilities.find((c) => c.key === "dispatch_gateway");
+  // Never treat credentials alone or a sandbox connection as live official dispatch.
   const dispatchReady =
-    backend.capabilities.find((c) => c.key === "dispatch_gateway")?.configured ?? false;
+    dispatchCap?.status === "ready" && dispatchCap?.mode === "production";
 
   return (
     <div className="space-y-6">

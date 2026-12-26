@@ -7,6 +7,7 @@ from app.core.storage import check_storage_bucket
 from app.core.supabase import check_supabase_connection
 from app.db.session import check_database_health
 from app.services.ai_triage import get_triage_readiness
+from app.services.dispatch_gateway import get_dispatch_readiness
 from app.schemas.health import (
     CapabilitiesResponse,
     CapabilityItem,
@@ -37,6 +38,9 @@ def get_health(settings: Settings = Depends(get_settings)) -> HealthResponse:
 def get_capabilities(settings: Settings = Depends(get_settings)) -> CapabilitiesResponse:
     """Report which CareCall integrations are configured without faking availability."""
     ai_configured, ai_status, ai_description = get_triage_readiness(settings)
+    dispatch_configured, dispatch_status, dispatch_description, dispatch_mode = (
+        get_dispatch_readiness(settings)
+    )
     capabilities = [
         CapabilityItem(
             key="api",
@@ -88,13 +92,10 @@ def get_capabilities(settings: Settings = Depends(get_settings)) -> Capabilities
         CapabilityItem(
             key="dispatch_gateway",
             label="Emergency Dispatch Gateway",
-            configured=settings.is_dispatch_configured,
-            status="ready" if settings.is_dispatch_configured else "not_configured",
-            description=(
-                "Dispatch gateway credentials are present; integration pending certification."
-                if settings.is_dispatch_configured
-                else "No dispatch gateway configured. Real emergency dispatch is disabled."
-            ),
+            configured=dispatch_configured,
+            status=dispatch_status,
+            description=dispatch_description,
+            mode=dispatch_mode.value,
         ),
     ]
     return CapabilitiesResponse(

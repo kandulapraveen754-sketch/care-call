@@ -22,6 +22,7 @@ class CapabilityItem(BaseModel):
     configured: bool
     status: Literal["ready", "pending_verification", "degraded", "not_configured"]
     description: str
+    mode: str | None = None
 
 
 class CapabilitiesResponse(BaseModel):

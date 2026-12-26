@@ -22,11 +22,12 @@ import type {
 } from "@/shared/api/types";
 import { EmergencyIcon } from "@/shared/components/EmergencyIcon";
 import { EMERGENCY_DOMAINS } from "@/shared/constants/emergency";
+import { DispatchPanel } from "./components/DispatchPanel";
 import { IntelligencePanel } from "./components/IntelligencePanel";
 import { InteractiveIncidentMap } from "./components/InteractiveIncidentMap";
 import { useDashboardContext } from "./DashboardContext";
 
-type DetailTab = "details" | "witnesses" | "timeline" | "relay";
+type DetailTab = "details" | "witnesses" | "timeline" | "relay" | "dispatch";
 type CategoryFilter = "all" | EmergencyCategory;
 
 export function DashboardOverview() {
@@ -430,6 +431,7 @@ export function DashboardOverview() {
                 { key: "witnesses" as const, label: "Witnesses & AI" },
                 { key: "timeline" as const, label: "Timeline" },
                 { key: "relay" as const, label: "Relay" },
+                { key: "dispatch" as const, label: "Dispatch" },
               ].map((tab) => (
                 <button
                   key={tab.key}
@@ -738,6 +740,13 @@ export function DashboardOverview() {
                   </Link>
                 </div>
               )
+            )}
+            {detailTab === "dispatch" && (
+              <DispatchPanel
+                incidentId={selectedIncidentId}
+                defaultCategory={selectedIncident?.category ?? null}
+                onEvent={recordEvent}
+              />
             )}
           </div>
         </section>
