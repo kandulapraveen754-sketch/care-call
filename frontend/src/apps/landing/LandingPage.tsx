@@ -12,7 +12,11 @@ export function LandingPage() {
     useBackendStatus();
   const { user, profile } = useAuth();
 
-  const readyCount = capabilities.filter((c) => c.configured).length;
+  const readyCount = capabilities.filter(
+    (c) =>
+      c.status === "ready" &&
+      (c.key !== "dispatch_gateway" || c.mode === "production"),
+  ).length;
 
   return (
     <div className="carecall-ambient min-h-screen text-ash-100">

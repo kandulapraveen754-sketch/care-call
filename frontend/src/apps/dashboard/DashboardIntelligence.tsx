@@ -80,12 +80,16 @@ export function DashboardIntelligence() {
             </h2>
             <span
               className={`rounded-full border px-2.5 py-0.5 font-mono text-[10px] uppercase tracking-wider ${
-                evidenceCap?.configured
+                evidenceCap?.status === "ready"
                   ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-300"
-                  : "border-ember-500/40 bg-ember-500/10 text-ember-300"
+                  : evidenceCap?.status === "degraded"
+                    ? "border-coral-500/40 bg-coral-500/10 text-coral-300"
+                    : "border-ember-500/40 bg-ember-500/10 text-ember-300"
               }`}
             >
-              {evidenceCap?.configured ? "ready • deterministic_evidence_v1" : "not_configured"}
+              {evidenceCap?.status === "ready"
+                ? "ready • deterministic_evidence_v1"
+                : (evidenceCap?.status ?? "not_configured")}
             </span>
           </div>
           <p className="text-xs text-ash-300">
@@ -117,12 +121,14 @@ export function DashboardIntelligence() {
             </div>
             <span
               className={`rounded-full border px-2.5 py-0.5 font-mono text-[10px] uppercase tracking-wider ${
-                aiCap?.configured
+                aiCap?.status === "ready"
                   ? "border-emerald-500/35 bg-emerald-500/10 text-emerald-300"
-                  : "border-ember-500/35 bg-ember-500/10 text-ember-300"
+                  : aiCap?.status === "degraded"
+                    ? "border-coral-500/40 bg-coral-500/10 text-coral-300"
+                    : "border-ember-500/35 bg-ember-500/10 text-ember-300"
               }`}
             >
-              {aiCap?.configured ? "key present" : "not_configured"}
+              {aiCap?.status ?? "not_configured"}
             </span>
           </div>
 

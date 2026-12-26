@@ -33,7 +33,11 @@ const OPS_NAV = [
 function DashboardShellInner() {
   const { backend, realtime, loadingData, syncAll, stats } = useDashboardContext();
   const { user, profile, requireAuth, signOut } = useAuth();
-  const readyCount = backend.capabilities.filter((c) => c.configured).length;
+  const readyCount = backend.capabilities.filter(
+    (c) =>
+      c.status === "ready" &&
+      (c.key !== "dispatch_gateway" || c.mode === "production"),
+  ).length;
 
   return (
     <div className="flex min-h-screen w-full bg-charcoal-950 text-ash-100">
